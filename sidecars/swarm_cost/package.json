@@ -1,6 +1,9 @@
 {
   "name": "swarm_cost",
-  "version": "1.0.0",
+  "version": "1.3.0",
   "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
   "description": "Swarm Cost Monitor Antigravity sidecar backend"
 }

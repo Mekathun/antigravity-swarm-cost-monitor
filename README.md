@@ -21,11 +21,16 @@ Account-level quota tools only show overall pool percentages. When running multi
 
 ## Features
 
-### 1. Swarm Cost & Multi-Model Attribution (`Swarm Cost` Tab)
-- **Cross-Swarm Spend Share**: Automatic discovery of native Swarms (`.system_generated/swarm/`) and standalone subagent trees, showing each Swarm's share of total spend and tokens.
-- **Per-Worker Breakdown**: Interactive SVG Donut Chart, stacked share bar, and sortable Worker cards (`coordinator`, workers, `monitor`, `narrator`).
-- **Multi-Model Stacked Bars**: When a single Worker switches models mid-run (e.g., `Claude Opus 5.5` → `Gemini 4 Neon`), its bar renders stacked model-colored segments and expands to show per-model USD cost, token share, and call counts.
-- **Metric Switcher & Timeline**: Toggle between **Cost (`$`)**, **Tokens**, and **Steps & Tools**, plus a cumulative spend timeline chart.
+### 1. General Cost Home Tab (`General Cost` Tab)
+- **Unified Local Spend & Prominent Weekly Quota**: Combines regular chats and Swarms without double-counting, displaying **current session estimated weekly quota %** and **official weekly quota burned %** right beside spend KPIs.
+- **Quota Burn History Chart**: Switch across `5h`, `24h`, `7d`, and non-linear `5h Cycles` views combining live `RetrieveUserQuotaSummary` snapshots with calibrated local transcripts.
+
+### 2. Swarm Cost & Multi-Model Attribution (`Swarm Cost` Tab)
+- **Defaults to This Round + Quota %**: Opens directly on the live round in Quota % mode (with a scrollable selector for historical rounds and per-round share %); in **All** mode, keeps the top 10 Workers upfront and folds the rest into an expandable **"Others"** summary row.
+- **Cross-Swarm & Per-Worker Breakdown**: Interactive SVG Donut Chart, sortable Worker cards (`coordinator`, workers, `monitor`, `narrator`), optional **Include Leader** toggle, and a quick **Low cache `<50%`** filter pill.
+- **Per-Worker Cache Hit Rate & Multi-Model Bars**: Every Worker card, multi-model row, round option, and model distribution row shows color-coded `Cache Read / (Input + Cache Read)` hit rates alongside stacked model segments.
+- **Weighted Quota Formula & Gemini 4 Calibration**: Uses `Σ[(I−C)·P_in + C·P_in·α + (O+R)·P_out]` (`α = 0.1`) aligned with public Gemini 4 pricing (`Carbon`, `Neon`, `Argon`, `Hydrogen`), plateau-locked snapshots, Bayesian prior smoothing, and tight account-switch isolation.
+- **Metric Switcher, JSON Export & Claude/GPT Toggle**: Switch uniformly across **Quota %**, **Cost `$`**, **Tokens**, and **Steps & Tools**, export the current dashboard snapshot as JSON, and optionally check **Include Claude & GPT** (off by default).
 
 ### 2. Current-Conversation Context Window (`Context Window` Tab)
 - **Strictly Scoped to Active Conversation**: Tracks only the conversation open in the current pane (never mixes other threads).
@@ -92,11 +97,22 @@ PORT=43123 node main.mjs
 | Endpoint | Description |
 | :--- | :--- |
 | `GET /api/health` | Sidecar status, runtime mode (`sidecar_sdk` \| `standalone`), discovered Swarm count |
-| `GET /api/overview[?conversationId=<id>&force=1]` | Cross-Swarm totals, Swarm list with shares, active conversation hint, live `quotas` |
-| `GET /api/swarm?id=<swarmId>[&force=1]` | Detailed per-Worker breakdown, multi-model attribution, model distribution, timeline |
-| `GET /api/context?conversationId=<id>[&force=1]` | Current conversation's active Context Window fill, composition, growth history, top steps |
+| `GET /api/general[?conversationId=<id>&sessionId=<id>&includeClaudeGpt=1&force=1]` | Cross-conversation General spend summary, active session breakdown, weekly quota calibration, live `quotas` |
+| `GET /api/overview[?conversationId=<id>&includeClaudeGpt=1&force=1]` | Cross-Swarm totals, Swarm list with shares, active conversation hint, live `quotas` |
+| `GET /api/swarm?id=<swarmId>[&round=all\|latest\|round-<n>&includeClaudeGpt=1&force=1]` | Detailed per-Worker & Leader breakdown, historical rounds summary, cache hit rate, model distribution, timeline |
+| `GET /api/context[?conversationId=<id>&force=1]` | Current conversation's active Context Window fill, composition, growth history, top tool/prompt consumers |
+| `GET /api/quota-history[?pool=gemini\|claude&range=24h\|7d\|30d&force=1]` | Quota snapshot history, depletion projections, and pool burn statistics |
 | `GET /api/pricing` | Reference USD per 1M token pricing weights, model context limits, estimation rules |
 | `GET /api/settings` / `POST /api/settings` | Persistent UI settings (`quotaWidgetSize`, `showWeeklyQuota`, `language`) |
+
+### Automated Tests
+
+Run the zero-dependency `node:test` calibration and round accounting suite:
+
+```bash
+cd sidecars/swarm_cost
+npm test
+```
 
 ---
 

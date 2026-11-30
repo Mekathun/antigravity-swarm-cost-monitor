@@ -25,6 +25,7 @@
     <symbol id="i-settings" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.25"/><path d="M8 1.75v1.5M8 12.75v1.5M1.75 8h1.5M12.75 8h1.5M3.58 3.58l1.06 1.06M11.36 11.36l1.06 1.06M12.42 3.58l-1.06 1.06M4.64 11.36l-1.06 1.06"/></symbol>
     <symbol id="i-chev-up" viewBox="0 0 16 16"><path d="m4 10 4-4 4 4"/></symbol>
     <symbol id="i-chev-down" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4"/></symbol>
+    <symbol id="i-download" viewBox="0 0 16 16"><path d="M8 2.25v7.5M5 7.25 8 10.25l3-3M2.75 12.75h10.5"/></symbol>
   </svg>
 
   <header class="header" data-testid="cost-header">
@@ -54,6 +55,9 @@
       <button id="btn-refresh" type="button" class="icon-btn" title="立即刷新" aria-label="立即刷新" data-testid="cost-refresh">
         <svg class="icon"><use href="#i-refresh"/></svg>
       </button>
+      <button id="btn-export" type="button" class="icon-btn" title="导出当前统计 (JSON)" aria-label="导出当前统计 (JSON)" data-testid="cost-export">
+        <svg class="icon"><use href="#i-download"/></svg>
+      </button>
       <button id="btn-info" type="button" class="icon-btn" title="估算说明 / 计价权重" aria-label="估算说明 / 计价权重" aria-haspopup="dialog" data-testid="cost-info">
         <svg class="icon"><use href="#i-info"/></svg>
       </button>
@@ -61,13 +65,21 @@
   </header>
 
   <nav class="tabs" role="tablist" aria-label="视图切换" data-testid="cost-tabs">
-    <button type="button" role="tab" id="tabbtn-swarm" data-tab="swarm" aria-controls="panel-swarm" aria-selected="true" class="tab active" data-testid="cost-tab-swarm">
+    <button type="button" role="tab" id="tabbtn-general" data-tab="general" aria-controls="panel-general" aria-selected="true" class="tab active" data-testid="cost-tab-general">
+      <span id="lbl-tab-general">常规花费</span>
+    </button>
+    <button type="button" role="tab" id="tabbtn-swarm" data-tab="swarm" aria-controls="panel-swarm" aria-selected="false" tabindex="-1" class="tab" data-testid="cost-tab-swarm">
       <span id="lbl-tab-swarm">Swarm 花费</span>
     </button>
     <button type="button" role="tab" id="tabbtn-context" data-tab="context" aria-controls="panel-context" aria-selected="false" tabindex="-1" class="tab" data-testid="cost-tab-context">
       <span id="lbl-tab-context">上下文窗口</span>
       <span id="tab-ctx-badge" class="tab-badge num hidden"></span>
     </button>
+    <label class="tab-check" for="opt-show-claude-gpt" id="wrap-show-claude-gpt" data-tip="默认仅统计 Gemini 模型花费与额度；勾选后将 Claude 和 GPT 模型计入统计。">
+      <input id="opt-show-claude-gpt" type="checkbox" data-testid="cost-show-claude-gpt">
+      <span class="sp-check-box" aria-hidden="true"></span>
+      <span id="lbl-show-claude-gpt">显示 Claude and GPT 花费</span>
+    </label>
   </nav>
 
   <main class="main" id="main">
@@ -98,15 +110,27 @@
     </div>
 
     <div id="content" class="hidden" style="display:contents">
-      <div id="panel-swarm" role="tabpanel" aria-labelledby="tabbtn-swarm" style="display:contents">
+      <div id="panel-general" role="tabpanel" aria-labelledby="tabbtn-general" style="display:contents">
         <section id="kpis" class="kpis" aria-label="总览" data-testid="cost-kpis"></section>
 
+        <section id="quota-history" class="card" aria-label="额度消耗历史" data-testid="cost-quota-history"></section>
+
+        <div id="gen-layout" class="grid-2">
+          <section id="gen-detail" class="card" aria-label="常规花费明细" data-testid="cost-gen-detail"></section>
+          <div class="stack">
+            <section id="gen-sessions" class="card" aria-label="切换会话" data-testid="cost-gen-sessions"></section>
+            <section id="gen-timeline" class="card hidden" aria-label="花费时间线" data-testid="cost-gen-timeline"></section>
+          </div>
+        </div>
+      </div>
+
+      <div id="panel-swarm" class="hidden" role="tabpanel" aria-labelledby="tabbtn-swarm" style="display:contents">
         <div id="empty" class="card hidden" data-testid="cost-empty"></div>
 
         <div id="layout" class="grid-2">
           <section id="hero" class="card" aria-label="Worker 花费占比" data-testid="cost-hero"></section>
           <div class="stack">
-            <section id="swarms" class="card" aria-label="Swarm 花费占比" data-testid="cost-swarms"></section>
+            <section id="swarms" class="card" aria-label="切换 Swarm" data-testid="cost-swarms"></section>
             <section id="models" class="card" aria-label="模型分布" data-testid="cost-models"></section>
             <section id="timeline" class="card hidden" aria-label="花费时间线" data-testid="cost-timeline"></section>
           </div>
@@ -137,13 +161,12 @@
         <button id="sp-close" type="button" class="icon-btn" style="width:24px;height:24px" aria-label="关闭设置"><svg class="icon sm"><use href="#i-close"/></svg></button>
       </div>
       <div class="sp-group">
-        <span class="sp-label" id="sp-size-label">额度显示大小</span>
-        <div class="segmented sp-seg" role="group" aria-label="额度显示大小" data-testid="cost-quota-size-seg">
-          <button type="button" data-qsize="mini" aria-pressed="true" id="btn-qsize-mini" title="双 3/4 圆环仪表">最小</button>
-          <button type="button" data-qsize="compact" aria-pressed="false" id="btn-qsize-compact" title="双列紧凑进度条">紧凑</button>
-          <button type="button" data-qsize="expanded" aria-pressed="false" id="btn-qsize-expanded" title="完整多横条面板">最大</button>
+        <span class="sp-label" id="sp-size-label">额度显示样式</span>
+        <div class="segmented sp-seg-2" role="group" aria-label="额度显示样式" data-testid="cost-quota-size-seg">
+          <button type="button" data-qsize="mini" aria-pressed="true" id="btn-qsize-mini" title="折叠为双 3/4 圆环胶囊">折叠</button>
+          <button type="button" data-qsize="compact" aria-pressed="false" id="btn-qsize-compact" title="展开为双列横条与倒计时">展开</button>
         </div>
-        <span id="sp-size-hint" class="sp-hint">双 3/4 圆环仪表，紧贴设置上方</span>
+        <span id="sp-size-hint" class="sp-hint">折叠为双 3/4 圆环胶囊</span>
       </div>
       <label class="sp-check" for="opt-weekly">
         <input id="opt-weekly" type="checkbox" data-testid="cost-show-weekly">

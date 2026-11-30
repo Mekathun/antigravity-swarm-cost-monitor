@@ -16,12 +16,20 @@ import { homedir } from 'node:os';
 import { dirname, extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getPricingTable } from './pricing.mjs';
-import { findAppDataDirs, getConversationContext, getOverview, getSwarmDetail, scanSwarms } from './scanner.mjs';
+import {
+  findAppDataDirs,
+  getConversationContext,
+  getGeneralOverview,
+  getOverview,
+  getQuotaHistory,
+  getSwarmDetail,
+  scanSwarms,
+} from './scanner.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = join(__dirname, 'public');
 const SERVICE_NAME = 'swarm-cost-monitor';
-const VERSION = '1.2.0';
+const VERSION = '1.3.0';
 const STARTED_AT_MS = Date.now();
 const MAX_POST_BYTES = 16 * 1024;
 const VALID_WIDGET_SIZES = new Set(['mini', 'compact', 'expanded']);
@@ -143,14 +151,17 @@ function resolveSettingsPath() {
   return join(appData, 'sidecar_data', 'swarm-cost-monitor', 'swarm_cost', 'data', 'settings.json');
 }
 
+function normalizeWidgetSize(val) {
+  if (val === 'expanded') return 'compact';
+  return VALID_WIDGET_SIZES.has(val) ? val : null;
+}
+
 function sanitizeStoredSettings(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return { ...DEFAULT_SETTINGS };
   }
   return {
-    quotaWidgetSize: VALID_WIDGET_SIZES.has(raw.quotaWidgetSize)
-      ? raw.quotaWidgetSize
-      : DEFAULT_SETTINGS.quotaWidgetSize,
+    quotaWidgetSize: normalizeWidgetSize(raw.quotaWidgetSize) || DEFAULT_SETTINGS.quotaWidgetSize,
     showWeeklyQuota:
       typeof raw.showWeeklyQuota === 'boolean'
         ? raw.showWeeklyQuota
@@ -186,10 +197,10 @@ function updateSettings(input) {
     return { status: 400, error: 'Settings payload must be a JSON object' };
   }
 
-  if (body.quotaWidgetSize !== undefined && !VALID_WIDGET_SIZES.has(body.quotaWidgetSize)) {
+  if (body.quotaWidgetSize !== undefined && !normalizeWidgetSize(body.quotaWidgetSize)) {
     return {
       status: 400,
-      error: 'Invalid quotaWidgetSize; expected "mini", "compact", or "expanded"',
+      error: 'Invalid quotaWidgetSize; expected "mini" or "compact"',
     };
   }
   if (body.showWeeklyQuota !== undefined && typeof body.showWeeklyQuota !== 'boolean') {
@@ -208,7 +219,9 @@ function updateSettings(input) {
   const current = readSettings();
   const next = {
     quotaWidgetSize:
-      body.quotaWidgetSize !== undefined ? body.quotaWidgetSize : current.quotaWidgetSize,
+      body.quotaWidgetSize !== undefined
+        ? normalizeWidgetSize(body.quotaWidgetSize)
+        : current.quotaWidgetSize,
     showWeeklyQuota:
       body.showWeeklyQuota !== undefined ? body.showWeeklyQuota : current.showWeeklyQuota,
     language:
@@ -345,23 +358,26 @@ async function tryStartWithSidecarSdk() {
         app.config?.conversationId ||
         process.env.ANTIGRAVITY_CONVERSATION_ID ||
         null;
+      const includeClaudeGpt = isTruthyFlag(data?.includeClaudeGpt);
       const force = isTruthyFlag(data?.force);
-      return getOverview({ conversationId, force });
+      return getOverview({ conversationId, includeClaudeGpt, force });
     },
     'GET'
   );
 
   app.api(
     '/api/swarm',
-    (data) => {
+    async (data) => {
       const id = typeof data?.id === 'string' ? data.id : '';
+      const round = typeof data?.round === 'string' ? data.round : 'all';
       const conversationId =
         data?.conversationId ||
         app.config?.conversationId ||
         process.env.ANTIGRAVITY_CONVERSATION_ID ||
         '';
+      const includeClaudeGpt = isTruthyFlag(data?.includeClaudeGpt);
       const force = isTruthyFlag(data?.force);
-      const detail = getSwarmDetail({ id, conversationId, force });
+      const detail = await getSwarmDetail({ id, conversationId, round, includeClaudeGpt, force });
       if (!detail) {
         return new Response(JSON.stringify({ error: 'Swarm not found', id: id || null }), {
           status: 404,
@@ -383,6 +399,33 @@ async function tryStartWithSidecarSdk() {
         '';
       const force = isTruthyFlag(data?.force);
       return await getConversationContext({ conversationId, force });
+    },
+    'GET'
+  );
+
+  app.api(
+    '/api/quota-history',
+    async (data) => {
+      const pool = typeof data?.pool === 'string' ? data.pool : 'gemini';
+      const range = typeof data?.range === 'string' ? data.range : '24h';
+      const force = isTruthyFlag(data?.force);
+      return await getQuotaHistory({ pool, range, force });
+    },
+    'GET'
+  );
+
+  app.api(
+    '/api/general',
+    async (data) => {
+      const conversationId =
+        data?.conversationId ||
+        app.config?.conversationId ||
+        process.env.ANTIGRAVITY_CONVERSATION_ID ||
+        null;
+      const sessionId = typeof data?.sessionId === 'string' ? data.sessionId : null;
+      const includeClaudeGpt = isTruthyFlag(data?.includeClaudeGpt);
+      const force = isTruthyFlag(data?.force);
+      return await getGeneralOverview({ conversationId, sessionId, includeClaudeGpt, force });
     },
     'GET'
   );
@@ -477,18 +520,21 @@ function startStandaloneServer() {
       if (pathname === '/api/overview') {
         const conversationId =
           params.get('conversationId') || process.env.ANTIGRAVITY_CONVERSATION_ID || null;
+        const includeClaudeGpt = isTruthyFlag(params.get('includeClaudeGpt'));
         const force = isTruthyFlag(params.get('force'));
-        const overview = await getOverview({ conversationId, force });
+        const overview = await getOverview({ conversationId, includeClaudeGpt, force });
         sendJson(res, 200, overview);
         return;
       }
 
       if (pathname === '/api/swarm') {
         const id = params.get('id') || '';
+        const round = params.get('round') || 'all';
         const conversationId =
           params.get('conversationId') || process.env.ANTIGRAVITY_CONVERSATION_ID || '';
+        const includeClaudeGpt = isTruthyFlag(params.get('includeClaudeGpt'));
         const force = isTruthyFlag(params.get('force'));
-        const detail = getSwarmDetail({ id, conversationId, force });
+        const detail = await getSwarmDetail({ id, conversationId, round, includeClaudeGpt, force });
         if (!detail) {
           sendJson(res, 404, { error: 'Swarm not found', id: id || null });
           return;
@@ -506,6 +552,26 @@ function startStandaloneServer() {
         return;
       }
 
+      if (pathname === '/api/quota-history') {
+        const pool = params.get('pool') || 'gemini';
+        const range = params.get('range') || '24h';
+        const force = isTruthyFlag(params.get('force'));
+        const qh = await getQuotaHistory({ pool, range, force });
+        sendJson(res, 200, qh);
+        return;
+      }
+
+      if (pathname === '/api/general') {
+        const conversationId =
+          params.get('conversationId') || process.env.ANTIGRAVITY_CONVERSATION_ID || null;
+        const sessionId = params.get('sessionId') || null;
+        const includeClaudeGpt = isTruthyFlag(params.get('includeClaudeGpt'));
+        const force = isTruthyFlag(params.get('force'));
+        const gen = await getGeneralOverview({ conversationId, sessionId, includeClaudeGpt, force });
+        sendJson(res, 200, gen);
+        return;
+      }
+
       if (pathname.startsWith('/api/swarms/')) {
         const rawId = pathname.slice('/api/swarms/'.length).replace(/\/+$/, '');
         let id = '';
@@ -515,8 +581,10 @@ function startStandaloneServer() {
           sendJson(res, 400, { error: 'Invalid swarm id encoding' });
           return;
         }
+        const round = params.get('round') || 'all';
+        const includeClaudeGpt = isTruthyFlag(params.get('includeClaudeGpt'));
         const force = isTruthyFlag(params.get('force'));
-        const detail = getSwarmDetail({ id, force });
+        const detail = await getSwarmDetail({ id, round, includeClaudeGpt, force });
         if (!detail) {
           sendJson(res, 404, { error: 'Swarm not found', id });
           return;

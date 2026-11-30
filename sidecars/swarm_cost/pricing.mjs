@@ -7,6 +7,9 @@
  * a fallback for steps without recorded token telemetry.
  */
 
+export const QUOTA_CACHE_ALPHA = 0.1;
+export const FIVE_HOUR_TO_WEEKLY_RATIO = 4.0;
+
 export const ESTIMATION_RULES = {
   preferExactTranscriptUsage: true,
   cjkCharsPerToken: 1.5,
@@ -16,13 +19,30 @@ export const ESTIMATION_RULES = {
 
 export const PRICING_MODELS = [
   {
-    id: 'gemini-4-neon',
-    label: 'Gemini 4 Neon',
+    id: 'gemini-4-carbon',
+    label: 'Gemini 4 Carbon',
     family: 'gemini',
     tier: 'flagship',
     contextWindow: 1_000_000,
-    inputPer1M: 2.5,
-    cacheReadPer1M: 0.25,
+    inputPer1M: 4.0,
+    cacheReadPer1M: 0.2,
+    outputPer1M: 20.0,
+    thinkingPer1M: 20.0,
+    aliases: [
+      'gemini-4-carbon-high',
+      'gemini-4-carbon-medium',
+      'gemini-4-carbon-low',
+      'gemini-4-carbon',
+    ],
+  },
+  {
+    id: 'gemini-4-neon',
+    label: 'Gemini 4 Neon',
+    family: 'gemini',
+    tier: 'pro',
+    contextWindow: 1_000_000,
+    inputPer1M: 3.0,
+    cacheReadPer1M: 0.15,
     outputPer1M: 15.0,
     thinkingPer1M: 15.0,
     aliases: [
@@ -38,8 +58,8 @@ export const PRICING_MODELS = [
     family: 'gemini',
     tier: 'pro',
     contextWindow: 1_000_000,
-    inputPer1M: 1.5,
-    cacheReadPer1M: 0.15,
+    inputPer1M: 2.0,
+    cacheReadPer1M: 0.1,
     outputPer1M: 10.0,
     thinkingPer1M: 10.0,
     aliases: [
@@ -50,36 +70,20 @@ export const PRICING_MODELS = [
     ],
   },
   {
-    id: 'gemini-4-carbon',
-    label: 'Gemini 4 Carbon',
-    family: 'gemini',
-    tier: 'balanced',
-    contextWindow: 1_000_000,
-    inputPer1M: 1.0,
-    cacheReadPer1M: 0.1,
-    outputPer1M: 6.0,
-    thinkingPer1M: 6.0,
-    aliases: [
-      'gemini-4-carbon-high',
-      'gemini-4-carbon-medium',
-      'gemini-4-carbon-low',
-      'gemini-4-carbon',
-    ],
-  },
-  {
     id: 'gemini-4-hydrogen',
     label: 'Gemini 4 Hydrogen',
     family: 'gemini',
     tier: 'fast',
     contextWindow: 1_000_000,
-    inputPer1M: 0.3,
-    cacheReadPer1M: 0.03,
-    outputPer1M: 1.8,
-    thinkingPer1M: 1.8,
+    inputPer1M: 1.5,
+    cacheReadPer1M: 0.075,
+    outputPer1M: 7.5,
+    thinkingPer1M: 7.5,
     aliases: [
       'gemini-4-hydrogen-high',
       'gemini-4-hydrogen-medium',
       'gemini-4-hydrogen-low',
+      'gemini-4-hydrogen-xhigh',
       'gemini-4-hydrogen',
     ],
   },
@@ -123,10 +127,10 @@ export const PRICING_MODELS = [
     family: 'claude',
     tier: 'flagship',
     contextWindow: 200_000,
-    inputPer1M: 15.0,
-    cacheReadPer1M: 1.5,
-    outputPer1M: 75.0,
-    thinkingPer1M: 75.0,
+    inputPer1M: 5.0,
+    cacheReadPer1M: 0.5,
+    outputPer1M: 25.0,
+    thinkingPer1M: 25.0,
     aliases: [
       'claude-opus-5-5-high',
       'claude-opus-5-5-medium',
@@ -276,7 +280,8 @@ export function formatModelLabel(rawModel) {
 
   const pricing = resolveModelPricing(key);
   let effort = '';
-  if (/(?:^|-)high$/.test(key)) effort = 'High';
+  if (/(?:^|-)xhigh$/.test(key)) effort = 'XHigh';
+  else if (/(?:^|-)high$/.test(key)) effort = 'High';
   else if (/(?:^|-)medium$/.test(key) || /(?:^|-)med$/.test(key)) effort = 'Medium';
   else if (/(?:^|-)low$/.test(key)) effort = 'Low';
 
@@ -340,6 +345,33 @@ export function computeStepCost(rawModel, usage) {
 }
 
 /**
+ * Compute quota-burn weighted USD for one planner step using cache coefficient alpha.
+ * Local transcripts record `input_tokens` already excluding `cache_read_tokens` (I_i - C_i)
+ * and `output_tokens` already including thinking (O_i + R_i).
+ */
+export function computeStepQuotaWeight(rawModel, usage, alpha = QUOTA_CACHE_ALPHA) {
+  const pricing = resolveModelPricing(rawModel);
+  const a = Number.isFinite(Number(alpha)) && Number(alpha) >= 0 ? Number(alpha) : QUOTA_CACHE_ALPHA;
+  const inputTokens = safePositiveNumber(usage?.inputTokens);
+  const cacheReadTokens = safePositiveNumber(usage?.cacheReadTokens);
+  const outputTokens = safePositiveNumber(usage?.outputTokens);
+
+  const inputUsd = (inputTokens / 1_000_000) * pricing.inputPer1M;
+  const cacheUsd = (cacheReadTokens / 1_000_000) * pricing.inputPer1M * a;
+  const outputUsd = (outputTokens / 1_000_000) * pricing.outputPer1M;
+  const totalUsd = inputUsd + cacheUsd + outputUsd;
+
+  return {
+    pricing,
+    alpha: a,
+    inputUsd,
+    cacheUsd,
+    outputUsd,
+    totalUsd,
+  };
+}
+
+/**
  * Round USD figures to 6 decimal places to keep JSON clean and free of float noise.
  */
 export function roundUsd(value) {
@@ -366,10 +398,17 @@ export function getPricingTable() {
     currency: 'USD',
     unit: 'per_1m_tokens',
     notes:
-      'Reference USD per 1M token weights used for relative cost attribution across Swarm workers. ' +
+      'Reference USD per 1M token weights aligned with public Gemini 4 / Claude / GPT model tiers. ' +
       'Exact transcript input_tokens, cache_read_tokens, and output_tokens are used whenever present; ' +
-      'cache_read_tokens are weighted at 10% of fresh input rates.',
+      `cache_read_tokens use 5%–10% reference rates for USD cost and alpha = ${QUOTA_CACHE_ALPHA} for quota weight.`,
     estimationRules: { ...ESTIMATION_RULES },
+    quotaFormula: {
+      alpha: QUOTA_CACHE_ALPHA,
+      fiveHourToWeeklyRatio: FIVE_HOUR_TO_WEEKLY_RATIO,
+      formula: 'Sum[(I_i - C_i) * P_in + C_i * P_in * alpha + (O_i + R_i) * P_out]',
+      notes:
+        'Transcript input_tokens is already uncached (I_i - C_i) and output_tokens already includes thinking (O_i + R_i).',
+    },
     models: PRICING_MODELS.map((m) => ({
       id: m.id,
       label: m.label,

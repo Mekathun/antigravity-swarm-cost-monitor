@@ -12,6 +12,8 @@ New-Item -ItemType Directory -Force -Path (Join-Path $TargetDir "sidecars\swarm_
 
 Copy-Item -Force (Join-Path $SourceDir "plugin.json") $TargetDir
 Copy-Item -Force (Join-Path $SourceDir "README.md") $TargetDir
+if (Test-Path (Join-Path $SourceDir "README.zh-CN.md")) { Copy-Item -Force (Join-Path $SourceDir "README.zh-CN.md") $TargetDir }
+if (Test-Path (Join-Path $SourceDir "CHANGELOG.md")) { Copy-Item -Force (Join-Path $SourceDir "CHANGELOG.md") $TargetDir }
 Copy-Item -Force (Join-Path $SourceDir "assets\logo.svg") (Join-Path $TargetDir "assets")
 Copy-Item -Force (Join-Path $SourceDir "skills\swarm-cost\SKILL.md") (Join-Path $TargetDir "skills\swarm-cost")
 Copy-Item -Force (Join-Path $SourceDir "sidecars\swarm_cost\sidecar.json") (Join-Path $TargetDir "sidecars\swarm_cost")

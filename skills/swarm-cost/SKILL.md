@@ -36,8 +36,10 @@ If the user needs to enable or disable the plugin first, link them to the plugin
 ## 3. Sidecar HTTP Endpoints
 
 - `GET /api/health` — Sidecar health and discovery metadata.
-- `GET /api/overview?conversationId=<id>` — Summary totals, per-Swarm cost/token shares, and optional `quotas`.
-- `GET /api/swarm?id=<swarmId>` (and `GET /api/swarms/:id` in standalone mode) — Full per-Worker breakdown, per-Model distribution, and cost timeline.
-- `GET /api/context?conversationId=<id>` — Current conversation's active Context Window usage, category composition, turn-by-turn growth history, and top token consumers.
-- `GET /api/pricing` — Reference USD per 1M token pricing table, context window limits, and estimation rules.
+- `GET /api/overview?conversationId=<id>` — Summary totals, per-Swarm cost/token/quota shares, and optional `quotas`.
+- `GET /api/general?conversationId=<id>&sessionId=<id>` — Regular chats + Swarms rollup, weekly burn, and per-session detail.
+- `GET /api/swarm?id=<swarmId>&round=all|latest|<N>` (and `GET /api/swarms/:id` in standalone mode) — Full or per-round Worker breakdown, cache hit rates, per-Model distribution, and cost timeline.
+- `GET /api/quota-history?pool=gemini|claude&range=5h|24h|7d|cycles` — Observed & calibrated quota burn curve.
+- `GET /api/context?conversationId=<id>` — Current conversation's active Context Window usage, category composition, turn-by-turn growth history, and top token consumers / tool definitions.
+- `GET /api/pricing` — Reference USD per 1M token pricing weights, quota formula (`alpha`), context window limits, and estimation rules.
 - `GET /api/settings` & `POST /api/settings` — Persistent UI settings (`quotaWidgetSize`, `showWeeklyQuota`, `language`).

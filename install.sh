@@ -11,6 +11,8 @@ mkdir -p "${TARGET_DIR}/assets" \
          "${TARGET_DIR}/sidecars/swarm_cost/public"
 
 cp "${SOURCE_DIR}/plugin.json" "${SOURCE_DIR}/README.md" "${TARGET_DIR}/"
+[ -f "${SOURCE_DIR}/README.zh-CN.md" ] && cp "${SOURCE_DIR}/README.zh-CN.md" "${TARGET_DIR}/"
+[ -f "${SOURCE_DIR}/CHANGELOG.md" ] && cp "${SOURCE_DIR}/CHANGELOG.md" "${TARGET_DIR}/"
 cp "${SOURCE_DIR}/assets/logo.svg" "${TARGET_DIR}/assets/"
 cp "${SOURCE_DIR}/skills/swarm-cost/SKILL.md" "${TARGET_DIR}/skills/swarm-cost/"
 cp "${SOURCE_DIR}/sidecars/swarm_cost/sidecar.json" \
